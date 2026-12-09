@@ -1,0 +1,6 @@
+model: WS-C2960-24TC-L
+platform: cisco_ios
+template: cisco_2960_base.j2
+ports:
+  access: FastEthernet0/1-24
+  uplink: GigabitEthernet0/1-2

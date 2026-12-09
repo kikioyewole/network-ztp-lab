@@ -1,0 +1,15 @@
+hostname: lab-access-sw01
+sku: ws-c2960-24tc-l
+serial: FOC1237Z3FX
+identity:
+  dhcp_mac: 00:23:5d:3d:2d:40
+management:
+  vlan: 1
+  ip: 192.168.100.50
+  netmask: 255.255.255.0
+  gateway: 192.168.100.1
+interfaces:
+  - name: FastEthernet0/1
+    description: uplink to home-server eno2
+    mode: access
+    vlan: 1
