@@ -1,0 +1,16 @@
+hostname {{ device.hostname }}
+!
+interface Vlan{{ device.management.vlan }}
+ ip address {{ device.management.ip }} {{ device.management.netmask }}
+ no shutdown
+!
+ip default-gateway {{ device.management.gateway }}
+!
+{% for i in device.interfaces %}
+interface {{ i.name }}
+ description {{ i.description }}
+ switchport mode {{ i.mode }}
+ switchport access vlan {{ i.vlan }}
+!
+{% endfor %}
+end
