@@ -36,6 +36,8 @@ Everything up to "validate" only writes to `output/`. Only a config that passes 
     python ztp/generate.py lab-access-sw01
     python ztp/validate.py lab-access-sw01
     python ztp/publish.py lab-access-sw01
+    python ztp/postcheck.py lab-access-sw01
+    python ztp/rollback.py lab-access-sw01
 
 `validate` and `publish` exit non-zero on failure, so they chain safely: `validate && publish`.
 
@@ -51,8 +53,8 @@ Setup: `python3 -m venv venv && source venv/bin/activate && pip install -r requi
 
 - [x] Inventory, template, generator, validator, publish gate
 - [x] Per-device DHCP mapping and end-to-end boot
-- [ ] Post-deployment validation: compare the switch's running config with its golden config (Netmiko), ignoring volatile lines
-- [ ] Rollback procedure
+- [x] Post-deployment validation: compare the switch's running config with its golden config (Netmiko), ignoring volatile lines
+- [x] Rollback procedure
 - [ ] Generate DHCP host entries from the inventory
 - [ ] NetBox as an inventory source
 - [ ] Device health acceptance checks and CI
