@@ -5,6 +5,8 @@ import shutil
 import sys
 from pathlib import Path
 
+from inject import inject
+
 HISTORY = Path.home() / "ztp-lab" / "published"
 TFTP = Path("/srv/tftp")
 
@@ -19,7 +21,7 @@ def rollback(device, stamp):
         print(f"no such copy: {src}")
         return 1
     tmp = TFTP / f".{device}.cfg.tmp"
-    shutil.copyfile(src, tmp)
+    tmp.write_text(inject(src.read_text()))
     tmp.chmod(0o644)
     os.replace(tmp, TFTP / f"{device}.cfg")
     print(f"restored {stamp} to {TFTP / (device + '.cfg')}")

@@ -42,6 +42,11 @@ def validate(name):
          all(f"interface {i['name']}" in lines for i in device["interfaces"])),
         ("no secrets in config",
          not any(SECRET.search(line) for line in lines)),
+        ("tacacs key is the placeholder",
+         "tacacs-server key @TACACS_KEY@" in lines),
+        ("no real tacacs key",
+         not any(l.startswith("tacacs-server key")
+                 and l != "tacacs-server key @TACACS_KEY@" for l in lines)),
         ("ends with end",
          bool(lines) and lines[-1] == "end"),
     ]

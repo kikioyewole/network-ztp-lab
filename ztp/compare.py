@@ -2,12 +2,23 @@
 import sys
 
 
+SECRET_PREFIXES = ("tacacs-server key",)
+
+
+def normalise(line):
+    """Hide the value of secret lines so only their presence is compared."""
+    for prefix in SECRET_PREFIXES:
+        if line.lstrip().startswith(prefix):
+            return line[: line.index(prefix)] + prefix + " <secret>"
+    return line
+
+
 def parse(text):
     """Map each top-level line to the set of its indented child lines."""
     sections = {}
     parent = None
     for raw in text.splitlines():
-        line = raw.rstrip()
+        line = normalise(raw.rstrip())
         if not line.strip() or line.lstrip().startswith("!"):
             continue
         if line.startswith(" "):

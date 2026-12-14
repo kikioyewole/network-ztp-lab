@@ -8,6 +8,7 @@ from pathlib import Path
 
 import yaml
 
+from inject import inject
 from validate import validate
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -45,7 +46,7 @@ def publish(name):
 
     dest = TFTP / f"{device['hostname']}.cfg"
     tmp = TFTP / f".{device['hostname']}.cfg.tmp"
-    shutil.copyfile(src, tmp)
+    tmp.write_text(inject(src.read_text()))
     os.chmod(tmp, 0o644)
     os.replace(tmp, dest)
     print(f"PUBLISHED {dest}")
