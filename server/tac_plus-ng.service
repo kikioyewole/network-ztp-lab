@@ -1,0 +1,18 @@
+[Unit]
+Description=tac_plus-ng TACACS+ server (lab)
+Wants=sys-subsystem-net-devices-eno2.device
+After=sys-subsystem-net-devices-eno2.device network.target
+StartLimitIntervalSec=0
+
+[Service]
+User=tacacs
+ExecStart=/usr/local/sbin/tac_plus-ng /etc/tac_plus/tac_plus-ng.cfg
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

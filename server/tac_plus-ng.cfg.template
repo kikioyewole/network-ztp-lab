@@ -1,0 +1,28 @@
+#!/usr/local/sbin/tac_plus-ng
+id = spawnd {
+        background = no
+        listen { address = 192.168.100.1 port = 49 }
+        spawn { instances min = 1 instances max = 4 }
+}
+
+id = tac_plus-ng {
+        host labnet {
+                address = 192.168.100.0/24
+                key = @TACACS_KEY@
+        }
+
+        profile admin {
+                script {
+                        if (service == shell) {
+                                if (cmd == "")
+                                        set priv-lvl = 15
+                                permit
+                        }
+                }
+        }
+
+        user kikioyewole {
+                password login = crypt @PASSWORD_HASH@
+                profile = admin
+        }
+}
