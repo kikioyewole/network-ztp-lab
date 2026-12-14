@@ -1,5 +1,16 @@
 hostname {{ device.hostname }}
 !
+ip domain-name {{ device.access.domain_name }}
+ip ssh version 2
+!
+aaa new-model
+aaa authentication login CONSOLE none
+aaa authentication login VTY_TAC group tacacs+ local
+aaa authorization exec VTY_TAC group tacacs+ if-authenticated
+!
+tacacs-server host {{ device.access.tacacs_server }}
+tacacs-server key @TACACS_KEY@
+!
 interface Vlan{{ device.management.vlan }}
  ip address {{ device.management.ip }} {{ device.management.netmask }}
  no shutdown
@@ -13,4 +24,17 @@ interface {{ i.name }}
  switchport access vlan {{ i.vlan }}
 !
 {% endfor %}
+line con 0
+ login authentication CONSOLE
+!
+line vty 0 4
+ login authentication VTY_TAC
+ authorization exec VTY_TAC
+ transport input ssh
+!
+line vty 5 15
+ login authentication VTY_TAC
+ authorization exec VTY_TAC
+ transport input ssh
+!
 end
