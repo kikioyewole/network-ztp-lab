@@ -5,14 +5,20 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
+SOURCES = ("yaml", "netbox")
+
+
+def selected_source(source=None):
+    source = source or os.environ.get("ZTP_INVENTORY", "yaml")
+    if source not in SOURCES:
+        raise ValueError(f"unknown inventory source {source!r} (use yaml or netbox)")
+    return source
 
 
 def load_device(name, source=None):
-    source = source or os.environ.get("ZTP_INVENTORY", "yaml")
+    source = selected_source(source)
     if source == "yaml":
         path = ROOT / "inventory" / "devices" / f"{name}.yaml"
         return yaml.safe_load(path.read_text())
-    if source == "netbox":
-        from inventory_netbox import load_device as from_netbox
-        return from_netbox(name)
-    raise ValueError(f"unknown inventory source {source!r} (use yaml or netbox)")
+    from inventory_netbox import load_device as from_netbox
+    return from_netbox(name)

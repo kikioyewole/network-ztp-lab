@@ -40,6 +40,19 @@ def flatten(value, prefix=""):
         yield prefix.rstrip("."), value
 
 
+def compare_device(name):
+    """Return the differences between a device's NetBox and YAML records."""
+    try:
+        yaml_record = load_device(name, "yaml")
+    except FileNotFoundError:
+        return [f"{name}: no YAML record to compare against"]
+    a = dict(flatten(normalise(load_device(name, "netbox"))))
+    b = dict(flatten(normalise(yaml_record)))
+    return [f"{name}: {key}: netbox={a.get(key, '<missing>')!r} "
+            f"yaml={b.get(key, '<missing>')!r}"
+            for key in sorted(set(a) | set(b)) if a.get(key) != b.get(key)]
+
+
 def main():
     in_netbox, in_yaml = netbox_names(), yaml_names()
     problems = 0
@@ -52,14 +65,10 @@ def main():
             print(f"MISMATCH {name}: only in NetBox")
             problems += 1
             continue
-        a = dict(flatten(normalise(load_device(name, "netbox"))))
-        b = dict(flatten(normalise(load_device(name, "yaml"))))
-        for key in sorted(set(a) | set(b)):
-            if a.get(key) != b.get(key):
-                print(f"MISMATCH {name}: {key}: "
-                      f"netbox={a.get(key, '<missing>')!r} "
-                      f"yaml={b.get(key, '<missing>')!r}")
-                problems += 1
+        diffs = compare_device(name)
+        for line in diffs:
+            print(f"MISMATCH {line}")
+        problems += len(diffs)
     if problems:
         print(f"{problems} difference(s) between NetBox and YAML")
         return 1

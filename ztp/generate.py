@@ -19,7 +19,8 @@ def load_yaml(path):
         return yaml.safe_load(f)
 
 
-def generate(name, source=None):
+def render(name, source=None):
+    """Return (device, config text) without writing anything."""
     if not SAFE_NAME.fullmatch(name):
         raise ValueError(f"unsafe device name: {name!r}")
 
@@ -37,7 +38,11 @@ def generate(name, source=None):
         keep_trailing_newline=True,
     )
     text = env.get_template(sku["template"]).render(device=device, sku=sku)
+    return device, text
 
+
+def generate(name, source=None):
+    device, text = render(name, source)
     OUTPUT.mkdir(exist_ok=True)
     out = OUTPUT / f"{device['hostname']}.cfg"
     out.write_text(text)

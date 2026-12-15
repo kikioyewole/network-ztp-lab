@@ -6,9 +6,10 @@ import sys
 import time
 from pathlib import Path
 
-import yaml
-
+from check_sources import compare_device
+from generate import render
 from inject import inject
+from inventory_source import load_device, selected_source
 from validate import validate
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -16,24 +17,30 @@ TFTP = Path("/srv/tftp")
 HISTORY = ROOT / "published"
 
 
-def load_yaml(path):
-    with open(path) as f:
-        return yaml.safe_load(f)
-
-
 def publish(name):
-    dev_path = ROOT / "inventory" / "devices" / f"{name}.yaml"
-    device = load_yaml(dev_path)
-    sku_path = ROOT / "inventory" / "skus" / f"{device['sku']}.yaml"
-    sku = load_yaml(sku_path)
-    sources = [dev_path, sku_path, ROOT / "templates" / sku["template"]]
+    source = selected_source()
+    device = load_device(name, source)
+
+    if source == "netbox":
+        # NetBox is primary; the YAML copy must agree with it.
+        diffs = compare_device(name)
+        if diffs:
+            print("NOT PUBLISHED: NetBox and YAML disagree")
+            for line in diffs:
+                print(f"  {line}")
+            return False
+    else:
+        print("WARNING: publishing from YAML without a NetBox comparison")
 
     src = ROOT / "output" / f"{device['hostname']}.cfg"
     if not src.exists():
         print(f"NOT PUBLISHED: {src} does not exist; run generate first")
         return False
-    if src.stat().st_mtime < max(p.stat().st_mtime for p in sources):
-        print("NOT PUBLISHED: output is older than its inputs; run generate first")
+    # Compare content, not file dates: this also catches a change made in NetBox.
+    _, fresh = render(name, source)
+    if src.read_text() != fresh:
+        print("NOT PUBLISHED: output does not match the current inventory; "
+              "run generate first")
         return False
     if not validate(name):
         print("NOT PUBLISHED: validation failed")
