@@ -1,0 +1,6 @@
+hostname: lab-infra-sw01
+sku: ws-c2960-24tc-l
+management:
+  vlan: 1
+  ip: 10.0.0.241
+  netmask: 255.255.255.0
