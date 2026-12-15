@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Generate a golden config for one device. Writes to output/ only."""
+import os
 import re
 import sys
 from pathlib import Path
@@ -17,11 +18,18 @@ def load_yaml(path):
         return yaml.safe_load(f)
 
 
-def generate(name):
+def generate(name, source=None):
     if not SAFE_NAME.fullmatch(name):
         raise ValueError(f"unsafe device name: {name!r}")
 
-    device = load_yaml(ROOT / "inventory" / "devices" / f"{name}.yaml")
+    source = source or os.environ.get("ZTP_INVENTORY", "yaml")
+    if source == "yaml":
+        device = load_yaml(ROOT / "inventory" / "devices" / f"{name}.yaml")
+    elif source == "netbox":
+        from inventory_netbox import load_device
+        device = load_device(name)
+    else:
+        raise ValueError(f"unknown inventory source {source!r} (use yaml or netbox)")
     sku = load_yaml(ROOT / "inventory" / "skus" / f"{device['sku']}.yaml")
 
     if not SAFE_NAME.fullmatch(device["hostname"]):
