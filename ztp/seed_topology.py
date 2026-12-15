@@ -10,8 +10,13 @@ SERVER = {"name": "home-server", "role": "lab-server", "manufacturer": "Dell",
           "model": "PowerEdge R610", "interfaces": ["eno1", "eno2"]}
 CABLES = [
     ("home-server", "eno2", "lab-access-sw01", "FastEthernet0/1"),
+    ("home-server", "eno1", "lab-infra-sw01", "FastEthernet0/2"),
 ]
-PENDING = ["home-server eno1 <-> lab-infra-sw01 (switch port not known yet)"]
+# Switch ports that a cable uses but the device inventory does not list.
+EXTRA_INTERFACES = [
+    ("lab-infra-sw01", "FastEthernet0/2", "100base-tx"),
+]
+PENDING = []
 
 
 def slug(text):
@@ -75,6 +80,14 @@ def main():
                lambda: nb.dcim.interfaces.get(device_id=dev.id, name=ifname),
                lambda: nb.dcim.interfaces.create(
                    device=dev.id, name=ifname, type="1000base-t"))
+    for dev_name, ifname, iftype in EXTRA_INTERFACES:
+        other = nb.dcim.devices.get(name=dev_name)
+        if other is None:
+            raise SystemExit(f"device {dev_name} is missing; run seed_netbox.py first")
+        ensure(f"interface {dev_name}:{ifname}",
+               lambda: nb.dcim.interfaces.get(device_id=other.id, name=ifname),
+               lambda: nb.dcim.interfaces.create(
+                   device=other.id, name=ifname, type=iftype))
     for cable in CABLES:
         connect(nb, *cable)
     for note in PENDING:
