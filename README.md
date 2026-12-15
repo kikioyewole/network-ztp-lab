@@ -6,7 +6,7 @@ Built on a Dell PowerEdge R610 (Ubuntu Server 24.04) with an isolated lab networ
 
 ## Pipeline
 
-    inventory (YAML) -> template (Jinja2) -> generate -> validate -> publish -> DHCP/TFTP -> switch -> bootstrap -> postcheck
+    inventory (NetBox or YAML) -> template (Jinja2) -> generate -> validate -> publish -> DHCP/TFTP -> switch -> bootstrap (saves config) -> postcheck
 
 Everything up to "validate" only writes to `output/`. Only a config that passes validation can be published to the TFTP directory.
 
@@ -21,6 +21,9 @@ Everything up to "validate" only writes to `output/`. Only a config that passes 
 - **TACACS+ logins.** The server runs tac_plus-ng (built from a pinned source commit, managed by systemd). The switch authenticates SSH logins against it and receives privilege 15 from the server's profile.
 - **Generated DHCP mapping.** `gen_dhcp.py` writes the per-device dnsmasq host entries from the inventory, so adding a device means adding one YAML file.
 - **Drift detection.** `postcheck.py` pulls the running config over SSH and compares it with a freshly generated golden config, order-independent and aware of IOS hidden defaults. The saved running config has the key redacted.
+- **Selectable inventory source.** NetBox or YAML, chosen explicitly with `ZTP_INVENTORY` (default `yaml`). The config generated from NetBox is identical to the one generated from YAML, and the same validation and publishing gates apply to both.
+- **Fails safe.** If NetBox is unreachable or a record is incomplete, generation stops with one clear message and nothing is published. There is no silent fallback to YAML.
+- **Backed up.** A nightly NetBox database dump (`server/netbox-backup.sh`), with a restore verified into a scratch database.
 
 ## Repository layout
 
@@ -28,19 +31,25 @@ Everything up to "validate" only writes to `output/`. Only a config that passes 
 | --- | --- |
 | `inventory/skus/` | One YAML file per hardware model: platform, template, port ranges |
 | `inventory/devices/` | One YAML file per device: hostname, MAC, management IP, interfaces |
+| `inventory/infra/` | Non-ZTP devices (the infrastructure switch), kept apart so they are never provisioned |
 | `templates/` | Jinja2 config templates |
 | `ztp/generate.py` | Renders a device's golden config into `output/` |
 | `ztp/validate.py` | Read-only checks on a generated config |
 | `ztp/publish.py` | Validates, saves history, and atomically publishes to the TFTP root, injecting the TACACS+ key into the published copy only |
 | `ztp/inject.py` | Reads the key from the git-ignored `.env` and fills the placeholder |
 | `ztp/gen_dhcp.py` | Generates per-device dnsmasq host entries from the inventory |
-| `ztp/bootstrap.py` | Creates the switch's RSA key over the serial console so SSH works (idempotent) |
+| `ztp/bootstrap.py` | Creates the switch's RSA key over the serial console so SSH works, then saves the config so the key survives reloads (idempotent) |
 | `ztp/postcheck.py`, `ztp/compare.py` | Post-deployment validation over SSH: golden vs running config |
 | `ztp/rollback.py` | Restores a previously published config from history |
+| `ztp/inventory_source.py` | Chooses the inventory source (`yaml` or `netbox`) for generate, validate and gen_dhcp |
+| `ztp/inventory_netbox.py` | Builds a device record from NetBox, with clear errors for missing fields |
+| `ztp/netbox_client.py` | NetBox API client; fails with one clear line when NetBox is unreachable |
+| `ztp/seed_netbox.py`, `ztp/seed_topology.py` | Re-runnable scripts that load the lab's devices, addressing and cabling into NetBox |
 | `tests/expected/` | Known-good generated output used as a regression fixture |
 | `server/ztp-lab.conf` | Static dnsmasq DHCP/TFTP config (per-device entries are generated) |
 | `server/tac_plus-ng.cfg.template` | TACACS+ server config with placeholders for the key and password hash |
 | `server/tac_plus-ng.service` | systemd unit for the TACACS+ server |
+| `server/netbox-backup.sh` | Nightly NetBox database dump, newest 14 kept |
 
 ## Usage
 
@@ -54,9 +63,13 @@ Everything up to "validate" only writes to `output/`. Only a config that passes 
 
 `validate` and `publish` exit non-zero on failure, so they chain safely: `validate && publish`.
 
+The inventory source defaults to YAML. To use NetBox, set the variable on the command, for example `ZTP_INVENTORY=netbox python ztp/publish.py lab-access-sw01`.
+
+First provisioning of a switch: erase its config (`write erase`), arm `boot host dhcp`, reload so AutoInstall fetches the config, then run `python ztp/bootstrap.py`. The key and config are saved, so later reloads need no further steps. Provisioning a switch again starts with an erase.
+
 Setup: `python3 -m venv venv && source venv/bin/activate && pip install -r requirements.txt`
 
-Secrets: create `.env` in the repo root (git-ignored, mode 600) containing `TACACS_KEY=<shared key>`. `bootstrap.py` runs over the serial console once after the switch's first boot; `postcheck.py` prompts for the TACACS+ password and never stores it.
+Secrets: create `.env` in the repo root (git-ignored, mode 600) containing `TACACS_KEY=<shared key>` (plus `NETBOX_URL` and `NETBOX_TOKEN` to use NetBox). `bootstrap.py` runs over the serial console once after the switch's first provisioning; `postcheck.py` prompts for the TACACS+ password and never stores it.
 
 ## Lab environment
 
@@ -64,6 +77,8 @@ Secrets: create `.env` in the repo root (git-ignored, mode 600) containing `TACA
 - Target: Cisco Catalyst 2960 (WS-C2960-24TC-L, IOS 12.2(55)SE12) using IOS AutoInstall over DHCP
 - Lab network isolated from the home network
 - Access control: tac_plus-ng TACACS+ server on the lab NIC; SSH logins on the switch are authenticated against it
+- Inventory: NetBox (netbox-docker) holds the devices, addressing, config context and cabling
+- Cabling recorded in NetBox: the server's lab NIC to the access switch and its other NIC to the infrastructure switch; the two switches are not cabled together
 
 ## Roadmap
 
@@ -73,11 +88,16 @@ Secrets: create `.env` in the repo root (git-ignored, mode 600) containing `TACA
 - [x] Rollback procedure
 - [x] Generate DHCP host entries from the inventory
 - [x] TACACS+ switch logins over SSH, with post-deployment validation over SSH
-- [ ] NetBox as an inventory source
-- [ ] Device health acceptance checks and CI
+- [x] NetBox as an inventory source
+- [ ] Device lifecycle management: health acceptance checks, an unhealthy flag, and automatic rollback of a running switch
+- [ ] CI/CD pipelines
 
 ## Known limitations
 
 - The published config contains the real TACACS+ key, and TFTP is unauthenticated, so any host on the lab segment could fetch it. Acceptable for an isolated lab; a production design would keep secrets out of the config a device pulls.
 - IOS 12.2 on the 2960 offers only a SHA-1 key exchange (`diffie-hellman-group1-sha1`) that current paramiko removed, so `requirements.txt` pins paramiko below 5. Revisit if the switch software is upgraded.
-- An RSA key cannot be stored in a config file, so `bootstrap.py` creates it over the serial console after boot.
+- An RSA key cannot be stored in a config file, so `bootstrap.py` creates it over the serial console after boot and then saves the config so the key survives reloads.
+- Rollback restores only the published file (`ztp/rollback.py`). Automatic rollback of a running switch is not built yet.
+- Provisioning a switch again needs an erase first. The erase removes the SSH key, so the next `bootstrap.py` creates a new host key and the server's `known_hosts` entry for the switch must be cleared.
+- NetBox access controls, an off-host copy of the backups, and moving the infrastructure switch under TACACS+ are deferred to a hardening phase.
+- The NetBox seed scripts create missing objects but do not update ones that already exist.
