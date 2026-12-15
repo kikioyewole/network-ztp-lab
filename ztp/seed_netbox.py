@@ -104,7 +104,7 @@ def seed_device(nb, d, role, site, vlan1, cisco):
 
 
 def seed():
-    nb = get_client()
+    nb = get_client(write=True)
     ztp, infra = load_folder("devices"), load_folder("infra")
 
     site = ensure(nb.dcim.sites, "site home-lab", {"slug": SITE["slug"]},

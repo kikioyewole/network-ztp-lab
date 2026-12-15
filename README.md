@@ -23,6 +23,7 @@ Everything up to "validate" only writes to `output/`. Only a config that passes 
 - **Drift detection.** `postcheck.py` pulls the running config over SSH and compares it with a freshly generated golden config, order-independent and aware of IOS hidden defaults. The saved running config has the key redacted.
 - **Selectable inventory source.** NetBox or YAML, chosen explicitly with `ZTP_INVENTORY` (default `yaml`). The config generated from NetBox is identical to the one generated from YAML, and the same validation and publishing gates apply to both.
 - **Fails safe.** If NetBox is unreachable or a record is incomplete, generation stops with one clear message and nothing is published. There is no silent fallback to YAML.
+- **Least-privilege NetBox access.** Generation, validation and publishing use a read-only token that belongs to a view-only NetBox user; only the seed scripts load the write token, from its own file.
 - **Backed up.** A nightly NetBox database dump (`server/netbox-backup.sh`), with a restore verified into a scratch database.
 
 ## Repository layout
@@ -69,7 +70,7 @@ First provisioning of a switch: erase its config (`write erase`), arm `boot host
 
 Setup: `python3 -m venv venv && source venv/bin/activate && pip install -r requirements.txt`
 
-Secrets: create `.env` in the repo root (git-ignored, mode 600) containing `TACACS_KEY=<shared key>` (plus `NETBOX_URL` and `NETBOX_TOKEN` to use NetBox). `bootstrap.py` runs over the serial console once after the switch's first provisioning; `postcheck.py` prompts for the TACACS+ password and never stores it.
+Secrets: create `.env` in the repo root (git-ignored, mode 600) containing `TACACS_KEY=<shared key>` (plus `NETBOX_URL` and a read-only `NETBOX_TOKEN` to use NetBox; the seed scripts also need `NETBOX_WRITE_TOKEN` in a separate git-ignored `.env.write`). `bootstrap.py` runs over the serial console once after the switch's first provisioning; `postcheck.py` prompts for the TACACS+ password and never stores it.
 
 ## Lab environment
 

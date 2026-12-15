@@ -52,7 +52,7 @@ def connect(nb, a_dev, a_name, b_dev, b_name):
 
 
 def main():
-    nb = get_client()
+    nb = get_client(write=True)
     site = nb.dcim.sites.get(slug=SITE)
     if site is None:
         raise SystemExit(f"site {SITE} is missing; run seed_netbox.py first")
