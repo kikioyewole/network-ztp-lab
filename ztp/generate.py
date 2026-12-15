@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Generate a golden config for one device. Writes to output/ only."""
-import os
 import re
 import sys
 from pathlib import Path
 
 import yaml
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
+
+from inventory_source import load_device
 
 ROOT = Path(__file__).resolve().parent.parent
 OUTPUT = ROOT / "output"
@@ -22,14 +23,7 @@ def generate(name, source=None):
     if not SAFE_NAME.fullmatch(name):
         raise ValueError(f"unsafe device name: {name!r}")
 
-    source = source or os.environ.get("ZTP_INVENTORY", "yaml")
-    if source == "yaml":
-        device = load_yaml(ROOT / "inventory" / "devices" / f"{name}.yaml")
-    elif source == "netbox":
-        from inventory_netbox import load_device
-        device = load_device(name)
-    else:
-        raise ValueError(f"unknown inventory source {source!r} (use yaml or netbox)")
+    device = load_device(name, source)
     sku = load_yaml(ROOT / "inventory" / "skus" / f"{device['sku']}.yaml")
 
     if not SAFE_NAME.fullmatch(device["hostname"]):

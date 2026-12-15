@@ -6,6 +6,8 @@ from pathlib import Path
 
 import yaml
 
+from inventory_source import load_device
+
 ROOT = Path(__file__).resolve().parent.parent
 SECRET = re.compile(
     r"^\s*(enable\s+(secret|password)|username\s+.*(secret|password)|snmp-server\s+community)",
@@ -19,7 +21,7 @@ def load_yaml(path):
 
 
 def validate(name):
-    device = load_yaml(ROOT / "inventory" / "devices" / f"{name}.yaml")
+    device = load_device(name)
     cfg_path = ROOT / "output" / f"{device['hostname']}.cfg"
     if not cfg_path.exists():
         print(f"FAIL golden config exists: {cfg_path}")
