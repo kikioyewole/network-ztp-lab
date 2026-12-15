@@ -1,7 +1,9 @@
 """Post-boot bootstrap over the serial console: make sure SSH is usable.
 
 SSH needs an RSA key, and a key cannot be stored in the config file, so it
-has to be created on the device after the config loads. Idempotent.
+has to be created on the device after the config loads. The config is then
+saved: the key lives with the saved config, and without a save it is lost on
+the next reload. Idempotent.
 IOS 12.2 asks for the key size interactively, so we answer its prompt.
 """
 import sys
@@ -27,19 +29,28 @@ def generate_key(conn):
     return out
 
 
+def save_config(conn):
+    out = conn.send_command_timing("write memory", read_timeout=60, last_read=3)
+    return "[OK]" in out
+
+
 def bootstrap():
     with ConnectHandler(**SERIAL) as conn:
         conn.enable()
         if ssh_enabled(conn):
-            print("SSH already enabled; nothing to do")
-            return 0
-        print("no RSA key yet; generating (can take a minute)")
-        print(generate_key(conn))
-        if ssh_enabled(conn):
+            print("SSH already enabled")
+        else:
+            print("no RSA key yet; generating (can take a minute)")
+            print(generate_key(conn))
+            if not ssh_enabled(conn):
+                print("SSH still disabled")
+                return 1
             print("SSH enabled")
-            return 0
-        print("SSH still disabled")
-        return 1
+        if not save_config(conn):
+            print("could not save the config")
+            return 1
+        print("config saved")
+        return 0
 
 
 if __name__ == "__main__":
