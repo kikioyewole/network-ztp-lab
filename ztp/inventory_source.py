@@ -9,7 +9,7 @@ SOURCES = ("yaml", "netbox")
 
 
 def selected_source(source=None):
-    source = source or os.environ.get("ZTP_INVENTORY", "yaml")
+    source = source or os.environ.get("ZTP_INVENTORY", "netbox")
     if source not in SOURCES:
         raise ValueError(f"unknown inventory source {source!r} (use yaml or netbox)")
     return source

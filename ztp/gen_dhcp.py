@@ -27,7 +27,8 @@ def netbox_devices():
 
 
 def build(source=None):
-    source = source or os.environ.get("ZTP_INVENTORY", "yaml")
+    from inventory_source import selected_source
+    source = selected_source(source)
     if source == "yaml":
         devices = yaml_devices()
     elif source == "netbox":

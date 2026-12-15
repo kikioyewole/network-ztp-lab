@@ -21,7 +21,8 @@ Everything up to "validate" only writes to `output/`. Only a config that passes 
 - **TACACS+ logins.** The server runs tac_plus-ng (built from a pinned source commit, managed by systemd). The switch authenticates SSH logins against it and receives privilege 15 from the server's profile.
 - **Generated DHCP mapping.** `gen_dhcp.py` writes the per-device dnsmasq host entries from the inventory, so adding a device means adding one YAML file.
 - **Drift detection.** `postcheck.py` pulls the running config over SSH and compares it with a freshly generated golden config, order-independent and aware of IOS hidden defaults. The saved running config has the key redacted.
-- **Selectable inventory source.** NetBox or YAML, chosen explicitly with `ZTP_INVENTORY` (default `yaml`). The config generated from NetBox is identical to the one generated from YAML, and the same validation and publishing gates apply to both.
+- **Selectable inventory source.** NetBox or YAML, chosen with `ZTP_INVENTORY` (default `netbox`; `yaml` must be named explicitly). The config generated from NetBox is identical to the one generated from YAML, and the same validation and publishing gates apply to both.
+- **Consistency gate.** NetBox is primary and the YAML files are the secondary copy. `check_sources.py` compares them field by field, and `publish.py` refuses to publish when they disagree. It also compares the output with a fresh render of the current inventory, so a change made in either source after generating is caught.
 - **Fails safe.** If NetBox is unreachable or a record is incomplete, generation stops with one clear message and nothing is published. There is no silent fallback to YAML.
 - **Least-privilege NetBox access.** Generation, validation and publishing use a read-only token that belongs to a view-only NetBox user; only the seed scripts load the write token, from its own file.
 - **Backed up.** A nightly NetBox database dump (`server/netbox-backup.sh`), with a restore verified into a scratch database.
@@ -44,6 +45,7 @@ Everything up to "validate" only writes to `output/`. Only a config that passes 
 | `ztp/rollback.py` | Restores a previously published config from history |
 | `ztp/inventory_source.py` | Chooses the inventory source (`yaml` or `netbox`) for generate, validate and gen_dhcp |
 | `ztp/inventory_netbox.py` | Builds a device record from NetBox, with clear errors for missing fields |
+| `ztp/check_sources.py` | Compares the NetBox and YAML inventories and fails on any difference; also used as a publish gate |
 | `ztp/netbox_client.py` | NetBox API client; fails with one clear line when NetBox is unreachable |
 | `ztp/seed_netbox.py`, `ztp/seed_topology.py` | Re-runnable scripts that load the lab's devices, addressing and cabling into NetBox |
 | `tests/expected/` | Known-good generated output used as a regression fixture |
@@ -64,7 +66,7 @@ Everything up to "validate" only writes to `output/`. Only a config that passes 
 
 `validate` and `publish` exit non-zero on failure, so they chain safely: `validate && publish`.
 
-The inventory source defaults to YAML. To use NetBox, set the variable on the command, for example `ZTP_INVENTORY=netbox python ztp/publish.py lab-access-sw01`.
+The inventory source defaults to NetBox, the primary. The YAML files are the secondary copy and must be named explicitly, for example in an outage: `ZTP_INVENTORY=yaml python ztp/publish.py lab-access-sw01`. Publishing from NetBox refuses to run if the YAML copy disagrees (`python ztp/check_sources.py` lists the differences); publishing from YAML prints a warning that NetBox was not compared.
 
 First provisioning of a switch: erase its config (`write erase`), arm `boot host dhcp`, reload so AutoInstall fetches the config, then run `python ztp/bootstrap.py`. The key and config are saved, so later reloads need no further steps. Provisioning a switch again starts with an erase.
 
