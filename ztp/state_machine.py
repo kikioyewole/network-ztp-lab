@@ -130,6 +130,18 @@ def adopt(name, state, reason, nb=None):
     return state, None
 
 
+def busy(nb=None):
+    """Devices a server reboot would interrupt: those in Provisioning or Maintenance."""
+    nb = nb or get_client(state=True)
+    found = []
+    for wanted in ("provisioning", "maintenance"):
+        for device in nb.dcim.devices.filter(cf_lifecycle_state=wanted):
+            state, stage = _current(device)
+            if state == wanted:
+                found.append((device.name, state, stage))
+    return found
+
+
 def sweep_overdue(nb=None, now=None):
     """Move Maintenance devices past their deadline (or with none) to Unhealthy."""
     nb = nb or get_client(state=True)
@@ -175,8 +187,16 @@ def main(argv=None):
     p.add_argument("device")
     p.add_argument("--last", type=int, default=8)
     sub.add_parser("sweep", help="move overdue Maintenance devices to Unhealthy")
+    sub.add_parser("busy", help="list devices a server reboot would interrupt")
     args = parser.parse_args(argv)
     try:
+        if args.cmd == "busy":
+            found = busy()
+            for name, state, stage in found:
+                print(f"{name}: {state}" + (f" ({stage})" if stage else ""))
+            if not found:
+                print("nothing busy: safe to reboot")
+            return 1 if found else 0
         if args.cmd == "sweep":
             moved = sweep_overdue()
             print("moved to unhealthy: " + (", ".join(moved) or "none"))
