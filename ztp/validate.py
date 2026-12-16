@@ -49,6 +49,9 @@ def validate(name):
         ("no real tacacs key",
          not any(l.startswith("tacacs-server key")
                  and l != "tacacs-server key @TACACS_KEY@" for l in lines)),
+        ("archive with a rollback path present",
+         "archive" in lines and
+         lines[lines.index("archive") + 1:][:1] == [" path flash:rollback-"]),
         ("ends with end",
          bool(lines) and lines[-1] == "end"),
     ]

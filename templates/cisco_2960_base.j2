@@ -3,6 +3,9 @@ hostname {{ device.hostname }}
 ip domain-name {{ device.access.domain_name }}
 ip ssh version 2
 !
+archive
+ path flash:rollback-
+!
 aaa new-model
 aaa authentication login CONSOLE none
 aaa authentication login VTY_TAC group tacacs+ local
