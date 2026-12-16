@@ -16,6 +16,7 @@ FIELDS = [
             ("provisioning", "Provisioning"),
             ("validating", "Validating"),
             ("production", "Production"),
+            ("maintenance", "Maintenance"),
             ("unhealthy", "Unhealthy"),
             ("recovering", "Recovering"),
             ("failed", "Failed"),
