@@ -6,7 +6,8 @@ recorded, the caller must stop.
 """
 from lifecycle import TransitionError
 from netbox_client import get_client
-from state_machine import StateError, _current, _device, change_state
+from state_machine import (StateError, _current, _device, advance_stage,
+                           change_state)
 
 _REFUSED = (StateError, TransitionError, SystemExit)
 
@@ -34,4 +35,21 @@ def fail_if_provisioning(name, reason, nb=None):
         print(f"WARNING: could not record the failure: {err}")
         return False
     print(f"lifecycle: {name} moved to failed ({reason})")
+    return True
+
+
+def advance_from(name, stage, nb=None):
+    """Advance Provisioning to the next stage, only if the device is at `stage`."""
+    try:
+        nb = nb or get_client(state=True)
+        state, current = _current(_device(nb, name))
+        if (state, current) != ("provisioning", stage):
+            print(f"STAGE NOT ADVANCED: {name} is {state}/{current}, "
+                  f"expected provisioning/{stage}")
+            return False
+        advance_stage(name, nb=nb)
+    except _REFUSED as err:
+        print(f"STAGE NOT ADVANCED: {err}")
+        return False
+    print(f"lifecycle: {name} finished {stage}")
     return True

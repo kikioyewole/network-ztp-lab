@@ -7,8 +7,12 @@ the next reload. Idempotent.
 IOS 12.2 asks for the key size interactively, so we answer its prompt.
 """
 import sys
+from getpass import getpass
 
 from netmiko import ConnectHandler
+
+from lifecycle_hooks import advance_from, fail_if_provisioning
+from serial_check import run as serial_check_run
 
 SERIAL = {"device_type": "cisco_ios_serial",
           "serial_settings": {"port": "/dev/ttyS0", "baudrate": 9600}}
@@ -34,9 +38,11 @@ def save_config(conn):
     return "[OK]" in out
 
 
-def bootstrap():
-    with ConnectHandler(**SERIAL) as conn:
+def bootstrap(name, secret=""):
+    with ConnectHandler(**SERIAL, secret=secret) as conn:
         conn.enable()
+        if not serial_check_run(name, conn.send_command("show version")):
+            return 1
         if ssh_enabled(conn):
             print("SSH already enabled")
         else:
@@ -44,14 +50,19 @@ def bootstrap():
             print(generate_key(conn))
             if not ssh_enabled(conn):
                 print("SSH still disabled")
+                fail_if_provisioning(name, "bootstrap could not enable SSH")
                 return 1
             print("SSH enabled")
         if not save_config(conn):
             print("could not save the config")
+            fail_if_provisioning(name, "bootstrap could not save the config")
             return 1
         print("config saved")
-        return 0
+        return 0 if advance_from(name, "init_config") else 1
 
 
 if __name__ == "__main__":
-    sys.exit(bootstrap())
+    if len(sys.argv) != 2:
+        sys.exit("usage: python ztp/bootstrap.py <device-name>")
+    password = getpass("enable password for the switch console (Enter if none): ")
+    sys.exit(bootstrap(sys.argv[1], secret=password))
