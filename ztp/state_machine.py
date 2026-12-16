@@ -114,6 +114,17 @@ def adopt(name, state, reason, nb=None):
     return state, None
 
 
+def history(name, last=8):
+    if not AUDIT_LOG.exists():
+        return []
+    rows = []
+    for line in AUDIT_LOG.read_text().splitlines():
+        record = json.loads(line)
+        if record.get("device") == name:
+            rows.append(record)
+    return rows[-last:]
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="ZTP lifecycle state machine")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -129,8 +140,19 @@ def main(argv=None):
     p.add_argument("device")
     p.add_argument("state")
     p.add_argument("--reason", required=True)
+    p = sub.add_parser("history", help="print a device's recent audit records")
+    p.add_argument("device")
+    p.add_argument("--last", type=int, default=8)
     args = parser.parse_args(argv)
     try:
+        if args.cmd == "history":
+            for record in history(args.device, args.last):
+                if record["event"] == "stage":
+                    move = f"stage {record['stage_before']} -> {record['stage_after']}"
+                else:
+                    move = f"{record.get('from') or 'none'} -> {record['to']}"
+                print(f"{record['time'][11:19]}Z  {record['event']:<6} {move}  {record.get('reason') or ''}")
+            return 0
         if args.cmd == "show":
             state, stage = show_state(args.device)
         elif args.cmd == "set":
