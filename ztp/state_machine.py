@@ -14,13 +14,15 @@ from datetime import datetime, timedelta, timezone
 import pynetbox
 import requests
 
-from lifecycle import (STATES, TransitionError, check_maintenance_minutes,
-                       check_transition, first_stage, next_stage)
+from lifecycle import (STAGE_MINUTES, STATES, TransitionError,
+                       check_maintenance_minutes, check_transition,
+                       first_stage, next_stage)
 from netbox_client import ROOT, get_client
 
 STATE_FIELD = "lifecycle_state"
 STAGE_FIELD = "provisioning_stage"
 UNTIL_FIELD = "maintenance_until"
+DEADLINE_FIELD = "stage_deadline"
 AUDIT_DIR = ROOT / "audit"
 AUDIT_LOG = AUDIT_DIR / "audit.jsonl"
 
@@ -58,11 +60,19 @@ def _audit(record):
         handle.write(json.dumps(record, sort_keys=True) + "\n")
 
 
-def _write(device, state, stage, until=None):
-    stamp = until.strftime("%Y-%m-%dT%H:%M:%SZ") if until else None
+def _fmt(moment):
+    return moment.strftime("%Y-%m-%dT%H:%M:%SZ") if moment else None
+
+
+def _in_minutes(minutes):
+    return datetime.now(timezone.utc) + timedelta(minutes=minutes)
+
+
+def _write(device, state, stage, until=None, deadline=None):
     try:
         device.update({"custom_fields": {
-            STATE_FIELD: state, STAGE_FIELD: stage, UNTIL_FIELD: stamp}})
+            STATE_FIELD: state, STAGE_FIELD: stage,
+            UNTIL_FIELD: _fmt(until), DEADLINE_FIELD: _fmt(deadline)}})
     except pynetbox.RequestError as err:
         raise StateError(f"{device.name}: NetBox refused the change ({err.error})")
     except requests.exceptions.RequestException as err:
@@ -70,11 +80,15 @@ def _write(device, state, stage, until=None):
                          f"({type(err).__name__}); nothing was changed")
 
 
-def _until(device):
-    value = _plain((device.custom_fields or {}).get(UNTIL_FIELD))
+def _stamp(device, field):
+    value = _plain((device.custom_fields or {}).get(field))
     if not value:
         return None
     return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+
+
+def _until(device):
+    return _stamp(device, UNTIL_FIELD)
 
 
 def show_state(name, nb=None):
@@ -90,12 +104,14 @@ def change_state(name, target, reason=None, nb=None, minutes=None):
     until = None
     if target == "maintenance":
         check_maintenance_minutes(minutes)
-        until = datetime.now(timezone.utc) + timedelta(minutes=minutes)
+        until = _in_minutes(minutes)
     new_stage = first_stage() if target == "provisioning" else None
-    _write(device, target, new_stage, until)
+    deadline = _in_minutes(STAGE_MINUTES) if target == "provisioning" else None
+    _write(device, target, new_stage, until, deadline)
     _audit({"event": "state", "device": name, "from": current, "to": target,
             "stage_before": stage, "stage_after": new_stage, "reason": reason,
-            "until": until.isoformat(timespec="seconds") if until else None})
+            "until": until.isoformat(timespec="seconds") if until else None,
+            "deadline": deadline.isoformat(timespec="seconds") if deadline else None})
     return target, new_stage
 
 
@@ -107,7 +123,7 @@ def advance_stage(name, nb=None):
         raise TransitionError(f"stages only advance during provisioning "
                               f"(state is {current})")
     new_stage = next_stage(stage)
-    _write(device, current, new_stage)
+    _write(device, current, new_stage, deadline=_in_minutes(STAGE_MINUTES))
     _audit({"event": "stage", "device": name, "state": current,
             "stage_before": stage, "stage_after": new_stage})
     return current, new_stage
@@ -128,6 +144,20 @@ def adopt(name, state, reason, nb=None):
     _audit({"event": "adopt", "device": name, "from": None, "to": state,
             "reason": reason})
     return state, None
+
+
+def sweep_stalled(nb=None, now=None):
+    """Move Provisioning devices past their stage deadline (or with none) to Failed."""
+    nb = nb or get_client(state=True)
+    now = now or datetime.now(timezone.utc)
+    moved = []
+    for device in nb.dcim.devices.filter(cf_lifecycle_state="provisioning"):
+        state, _ = _current(device)
+        deadline = _stamp(device, DEADLINE_FIELD)
+        if state == "provisioning" and (deadline is None or deadline < now):
+            change_state(device.name, "failed", reason="provisioning stalled", nb=nb)
+            moved.append(device.name)
+    return moved
 
 
 def busy(nb=None):
@@ -198,8 +228,10 @@ def main(argv=None):
                 print("nothing busy: safe to reboot")
             return 1 if found else 0
         if args.cmd == "sweep":
-            moved = sweep_overdue()
-            print("moved to unhealthy: " + (", ".join(moved) or "none"))
+            overdue = sweep_overdue()
+            stalled = sweep_stalled()
+            print("moved to unhealthy: " + (", ".join(overdue) or "none"))
+            print("moved to failed: " + (", ".join(stalled) or "none"))
             return 0
         if args.cmd == "history":
             for record in history(args.device, args.last):

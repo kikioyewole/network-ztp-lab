@@ -81,3 +81,6 @@ def check_maintenance_minutes(minutes):
 def alerts_suppressed(state):
     """Health and drift jobs must skip a device while it is in Maintenance."""
     return state == "maintenance"
+
+
+STAGE_MINUTES = 15  # a provisioning stage slower than this counts as stalled

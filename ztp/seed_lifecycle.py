@@ -109,6 +109,10 @@ def main():
             nb, "maintenance_until", "Maintenance until",
             "Deadline for the current Maintenance; written only by the ZTP state machine",
         )
+        ensure_datetime_field(
+            nb, "stage_deadline", "Stage deadline",
+            "Deadline for the current provisioning stage; written only by the ZTP state machine",
+        )
     except pynetbox.RequestError as err:
         print(f"NetBox refused the request: {err.error}")
         return 1
