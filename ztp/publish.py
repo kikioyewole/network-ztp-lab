@@ -10,6 +10,7 @@ from check_sources import compare_device
 from generate import render
 from inject import inject
 from inventory_source import load_device, selected_source
+from lifecycle_hooks import begin_provisioning
 from validate import validate
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -44,6 +45,9 @@ def publish(name):
         return False
     if not validate(name):
         print("NOT PUBLISHED: validation failed")
+        return False
+
+    if not begin_provisioning(name):
         return False
 
     stamp = time.strftime("%Y%m%d-%H%M%S")

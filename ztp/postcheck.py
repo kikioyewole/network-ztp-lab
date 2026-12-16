@@ -9,6 +9,7 @@ from netmiko import ConnectHandler
 
 from compare import compare
 from generate import generate
+from lifecycle_hooks import fail_if_provisioning
 from validate import validate
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -48,6 +49,8 @@ def postcheck(device, host):
     for issue in issues:
         print("DRIFT:", issue)
     print("MATCH" if not issues else f"{len(issues)} difference(s)")
+    if issues:
+        fail_if_provisioning(device, "postcheck found drift")
     return 1 if issues else 0
 
 
