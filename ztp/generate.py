@@ -12,6 +12,7 @@ from inventory_source import load_device
 ROOT = Path(__file__).resolve().parent.parent
 OUTPUT = ROOT / "output"
 SAFE_NAME = re.compile(r"[a-z0-9-]+")
+END = "end\n"
 
 
 def load_yaml(path):
@@ -19,8 +20,8 @@ def load_yaml(path):
         return yaml.safe_load(f)
 
 
-def render(name, source=None):
-    """Return (device, config text) without writing anything."""
+def render_parts(name, source=None):
+    """Return (device, init text, rest text) without writing anything."""
     if not SAFE_NAME.fullmatch(name):
         raise ValueError(f"unsafe device name: {name!r}")
 
@@ -37,15 +38,24 @@ def render(name, source=None):
         lstrip_blocks=True,
         keep_trailing_newline=True,
     )
-    text = env.get_template(sku["template"]).render(device=device, sku=sku)
-    return device, text
+    init, rest = (env.get_template(sku["templates"][part]).render(device=device, sku=sku)
+                  for part in ("init", "rest"))
+    return device, init, rest
+
+
+def render(name, source=None):
+    """Return (device, full config text) without writing anything."""
+    device, init, rest = render_parts(name, source)
+    return device, init + rest + END
 
 
 def generate(name, source=None):
-    device, text = render(name, source)
+    device, init, rest = render_parts(name, source)
+    text = init + rest + END
     OUTPUT.mkdir(exist_ok=True)
     out = OUTPUT / f"{device['hostname']}.cfg"
     out.write_text(text)
+    (OUTPUT / f"{device['hostname']}.init.cfg").write_text(init + END)
     return out
 
 

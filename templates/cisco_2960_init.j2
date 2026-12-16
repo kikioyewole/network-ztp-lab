@@ -20,13 +20,6 @@ interface Vlan{{ device.management.vlan }}
 !
 ip default-gateway {{ device.management.gateway }}
 !
-{% for i in device.interfaces %}
-interface {{ i.name }}
- description {{ i.description }}
- switchport mode {{ i.mode }}
- switchport access vlan {{ i.vlan }}
-!
-{% endfor %}
 line con 0
  login authentication CONSOLE
 !
@@ -40,4 +33,3 @@ line vty 5 15
  authorization exec VTY_TAC
  transport input ssh
 !
-end

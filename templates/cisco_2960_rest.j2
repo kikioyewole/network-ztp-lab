@@ -1,0 +1,7 @@
+{% for i in device.interfaces %}
+interface {{ i.name }}
+ description {{ i.description }}
+ switchport mode {{ i.mode }}
+ switchport access vlan {{ i.vlan }}
+!
+{% endfor %}
