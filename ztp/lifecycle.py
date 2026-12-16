@@ -65,3 +65,19 @@ def next_stage(stage):
     if index == len(STAGES) - 1:
         raise TransitionError(f"{stage} is the last stage")
     return STAGES[index + 1]
+
+
+MAX_MAINTENANCE_MINUTES = 24 * 60
+
+
+def check_maintenance_minutes(minutes):
+    valid = (isinstance(minutes, int) and not isinstance(minutes, bool)
+             and 1 <= minutes <= MAX_MAINTENANCE_MINUTES)
+    if not valid:
+        raise TransitionError("maintenance needs an expected duration of "
+                              f"1 to {MAX_MAINTENANCE_MINUTES} minutes")
+
+
+def alerts_suppressed(state):
+    """Health and drift jobs must skip a device while it is in Maintenance."""
+    return state == "maintenance"

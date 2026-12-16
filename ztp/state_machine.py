@@ -9,16 +9,18 @@ import getpass
 import json
 import os
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pynetbox
 import requests
 
-from lifecycle import STATES, TransitionError, check_transition, first_stage, next_stage
+from lifecycle import (STATES, TransitionError, check_maintenance_minutes,
+                       check_transition, first_stage, next_stage)
 from netbox_client import ROOT, get_client
 
 STATE_FIELD = "lifecycle_state"
 STAGE_FIELD = "provisioning_stage"
+UNTIL_FIELD = "maintenance_until"
 AUDIT_DIR = ROOT / "audit"
 AUDIT_LOG = AUDIT_DIR / "audit.jsonl"
 
@@ -56,9 +58,11 @@ def _audit(record):
         handle.write(json.dumps(record, sort_keys=True) + "\n")
 
 
-def _write(device, state, stage):
+def _write(device, state, stage, until=None):
+    stamp = until.strftime("%Y-%m-%dT%H:%M:%SZ") if until else None
     try:
-        device.update({"custom_fields": {STATE_FIELD: state, STAGE_FIELD: stage}})
+        device.update({"custom_fields": {
+            STATE_FIELD: state, STAGE_FIELD: stage, UNTIL_FIELD: stamp}})
     except pynetbox.RequestError as err:
         raise StateError(f"{device.name}: NetBox refused the change ({err.error})")
     except requests.exceptions.RequestException as err:
@@ -66,20 +70,32 @@ def _write(device, state, stage):
                          f"({type(err).__name__}); nothing was changed")
 
 
+def _until(device):
+    value = _plain((device.custom_fields or {}).get(UNTIL_FIELD))
+    if not value:
+        return None
+    return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+
+
 def show_state(name, nb=None):
     device = _device(nb or get_client(state=True), name)
     return _current(device)
 
 
-def change_state(name, target, reason=None, nb=None):
+def change_state(name, target, reason=None, nb=None, minutes=None):
     nb = nb or get_client(state=True)
     device = _device(nb, name)
     current, stage = _current(device)
     check_transition(current, target, reason=reason, stage=stage)
+    until = None
+    if target == "maintenance":
+        check_maintenance_minutes(minutes)
+        until = datetime.now(timezone.utc) + timedelta(minutes=minutes)
     new_stage = first_stage() if target == "provisioning" else None
-    _write(device, target, new_stage)
+    _write(device, target, new_stage, until)
     _audit({"event": "state", "device": name, "from": current, "to": target,
-            "stage_before": stage, "stage_after": new_stage, "reason": reason})
+            "stage_before": stage, "stage_after": new_stage, "reason": reason,
+            "until": until.isoformat(timespec="seconds") if until else None})
     return target, new_stage
 
 
@@ -98,7 +114,7 @@ def advance_stage(name, nb=None):
 
 
 def adopt(name, state, reason, nb=None):
-    if state not in STATES or state == "provisioning":
+    if state not in STATES or state in ("provisioning", "maintenance"):
         raise TransitionError(f"cannot adopt a device as {state}")
     if not reason:
         raise TransitionError("adopt needs a reason")
@@ -112,6 +128,20 @@ def adopt(name, state, reason, nb=None):
     _audit({"event": "adopt", "device": name, "from": None, "to": state,
             "reason": reason})
     return state, None
+
+
+def sweep_overdue(nb=None, now=None):
+    """Move Maintenance devices past their deadline (or with none) to Unhealthy."""
+    nb = nb or get_client(state=True)
+    now = now or datetime.now(timezone.utc)
+    moved = []
+    for device in nb.dcim.devices.filter(cf_lifecycle_state="maintenance"):
+        state, _ = _current(device)
+        until = _until(device)
+        if state == "maintenance" and (until is None or until < now):
+            change_state(device.name, "unhealthy", reason="maintenance overdue", nb=nb)
+            moved.append(device.name)
+    return moved
 
 
 def history(name, last=8):
@@ -134,6 +164,7 @@ def main(argv=None):
     p.add_argument("device")
     p.add_argument("state")
     p.add_argument("--reason")
+    p.add_argument("--minutes", type=int, help="expected duration, for maintenance")
     p = sub.add_parser("stage", help="advance a provisioning device one stage")
     p.add_argument("device")
     p = sub.add_parser("adopt", help="give an existing device its first state")
@@ -143,8 +174,13 @@ def main(argv=None):
     p = sub.add_parser("history", help="print a device's recent audit records")
     p.add_argument("device")
     p.add_argument("--last", type=int, default=8)
+    sub.add_parser("sweep", help="move overdue Maintenance devices to Unhealthy")
     args = parser.parse_args(argv)
     try:
+        if args.cmd == "sweep":
+            moved = sweep_overdue()
+            print("moved to unhealthy: " + (", ".join(moved) or "none"))
+            return 0
         if args.cmd == "history":
             for record in history(args.device, args.last):
                 if record["event"] == "stage":
@@ -156,7 +192,8 @@ def main(argv=None):
         if args.cmd == "show":
             state, stage = show_state(args.device)
         elif args.cmd == "set":
-            state, stage = change_state(args.device, args.state, args.reason)
+            state, stage = change_state(args.device, args.state, args.reason,
+                                        minutes=args.minutes)
         elif args.cmd == "stage":
             state, stage = advance_stage(args.device)
         else:

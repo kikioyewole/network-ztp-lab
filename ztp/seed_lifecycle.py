@@ -83,12 +83,32 @@ def ensure_field(nb, spec, choice_set):
         print(f"custom field exists: {spec['name']}")
 
 
+def ensure_datetime_field(nb, name, label, description):
+    field = nb.extras.custom_fields.get(name=name)
+    if field is None:
+        nb.extras.custom_fields.create(
+            name=name,
+            label=label,
+            type="datetime",
+            object_types=["dcim.device"],
+            required=False,
+            description=description,
+        )
+        print(f"custom field created: {name}")
+    else:
+        print(f"custom field exists: {name}")
+
+
 def main():
     nb = get_client(write=True)
     try:
         for spec in FIELDS:
             choice_set = ensure_choice_set(nb, spec["set"], spec["choices"])
             ensure_field(nb, spec, choice_set)
+        ensure_datetime_field(
+            nb, "maintenance_until", "Maintenance until",
+            "Deadline for the current Maintenance; written only by the ZTP state machine",
+        )
     except pynetbox.RequestError as err:
         print(f"NetBox refused the request: {err.error}")
         return 1

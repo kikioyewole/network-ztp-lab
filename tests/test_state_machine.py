@@ -32,6 +32,9 @@ class FakeDevices:
     def get(self, name=None):
         return self._devices.get(name)
 
+    def filter(self, **kwargs):
+        return list(self._devices.values())
+
 
 def fake_netbox(*devices):
     return types.SimpleNamespace(
@@ -115,7 +118,8 @@ class StateMachine(unittest.TestCase):
         with self.assertRaises(TransitionError):
             state_machine.change_state("sw", "maintenance", nb=nb)
         self.assertEqual(dev.updates, [])
-        state_machine.change_state("sw", "maintenance", reason="power cycle", nb=nb)
+        state_machine.change_state("sw", "maintenance", reason="power cycle",
+                                   nb=nb, minutes=30)
         self.assertEqual(self.audit_lines()[0]["reason"], "power cycle")
 
     def test_unknown_device_is_an_error(self):
