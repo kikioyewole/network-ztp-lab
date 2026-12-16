@@ -1,10 +1,13 @@
 """NetBox API client for the ZTP tooling.
 
-Two tokens, kept apart on purpose:
+Three tokens, kept apart on purpose:
   - NETBOX_TOKEN in .env: read-only, owned by the view-only ztp-reader user.
     Generating, validating and publishing all use this one.
   - NETBOX_WRITE_TOKEN in .env.write: write-enabled, read only when a script
     asks for it with get_client(write=True). Only the seed scripts do.
+  - NETBOX_STATE_TOKEN in .env.state: write-enabled but limited to changing
+    ZTP target switches; read only with get_client(state=True). Only the
+    lifecycle state machine does.
 """
 from pathlib import Path
 
@@ -37,10 +40,15 @@ def _read_env_file(name):
     return values
 
 
-def get_client(write=False):
+def get_client(write=False, state=False):
+    if write and state:
+        raise ValueError("ask for the write token or the state token, not both")
     env = load_env()
     url = env.get("NETBOX_URL")
-    if write:
+    if state:
+        token_key, where = "NETBOX_STATE_TOKEN", ".env.state"
+        token = _read_env_file(where).get(token_key)
+    elif write:
         token_key, where = "NETBOX_WRITE_TOKEN", ".env.write"
         token = _read_env_file(where).get(token_key)
     else:
@@ -58,8 +66,10 @@ def get_client(write=False):
     try:
         nb.status()  # one cheap call: fail early, with one clear line
     except requests.exceptions.RequestException as e:
-        raise SystemExit(f"NetBox unreachable at {url} ({type(e).__name__}); "
-                         "nothing was generated or published")
+        outcome = ("nothing was changed" if write or state
+                   else "nothing was generated or published")
+        raise SystemExit(f"NetBox unreachable at {url} "
+                         f"({type(e).__name__}); {outcome}")
     except pynetbox.RequestError as e:
         raise SystemExit(f"NetBox at {url} rejected the request "
                          f"(HTTP {e.req.status_code}); check {token_key}")
