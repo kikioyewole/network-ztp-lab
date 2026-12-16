@@ -12,6 +12,7 @@ from getpass import getpass
 from netmiko import ConnectHandler
 
 from lifecycle_hooks import advance_from, fail_if_provisioning
+from os_check import run as os_check_run
 from serial_check import run as serial_check_run
 
 SERIAL = {"device_type": "cisco_ios_serial",
@@ -41,7 +42,8 @@ def save_config(conn):
 def bootstrap(name, secret=""):
     with ConnectHandler(**SERIAL, secret=secret) as conn:
         conn.enable()
-        if not serial_check_run(name, conn.send_command("show version")):
+        version_text = conn.send_command("show version")
+        if not serial_check_run(name, version_text):
             return 1
         if ssh_enabled(conn):
             print("SSH already enabled")
@@ -58,7 +60,9 @@ def bootstrap(name, secret=""):
             fail_if_provisioning(name, "bootstrap could not save the config")
             return 1
         print("config saved")
-        return 0 if advance_from(name, "init_config") else 1
+        if not advance_from(name, "init_config"):
+            return 1
+        return 0 if os_check_run(name, version_text) else 1
 
 
 if __name__ == "__main__":

@@ -53,3 +53,18 @@ def advance_from(name, stage, nb=None):
         return False
     print(f"lifecycle: {name} finished {stage}")
     return True
+
+
+def finish_provisioning(name, nb=None):
+    """Provisioning at full_config -> Validating; do nothing for any other state."""
+    try:
+        nb = nb or get_client(state=True)
+        state, stage = _current(_device(nb, name))
+        if (state, stage) != ("provisioning", "full_config"):
+            return False
+        change_state(name, "validating", nb=nb)
+    except _REFUSED as err:
+        print(f"WARNING: could not record the result: {err}")
+        return False
+    print(f"lifecycle: {name} is now validating")
+    return True

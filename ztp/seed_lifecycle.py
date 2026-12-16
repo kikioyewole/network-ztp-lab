@@ -99,6 +99,22 @@ def ensure_datetime_field(nb, name, label, description):
         print(f"custom field exists: {name}")
 
 
+def ensure_text_field(nb, name, label, description, object_type):
+    field = nb.extras.custom_fields.get(name=name)
+    if field is None:
+        nb.extras.custom_fields.create(
+            name=name,
+            label=label,
+            type="text",
+            object_types=[object_type],
+            required=False,
+            description=description,
+        )
+        print(f"custom field created: {name}")
+    else:
+        print(f"custom field exists: {name}")
+
+
 def main():
     nb = get_client(write=True)
     try:
@@ -112,6 +128,11 @@ def main():
         ensure_datetime_field(
             nb, "stage_deadline", "Stage deadline",
             "Deadline for the current provisioning stage; written only by the ZTP state machine",
+        )
+        ensure_text_field(
+            nb, "target_ios", "Target IOS",
+            "IOS version a device of this type should run, as printed by show version",
+            "dcim.devicetype",
         )
     except pynetbox.RequestError as err:
         print(f"NetBox refused the request: {err.error}")
