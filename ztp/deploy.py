@@ -1,0 +1,177 @@
+"""FullConfig stage: apply the golden config with a rollback timer.
+
+Runs only for a device in Provisioning at stage full_config. Order: check
+preconditions, show the differences, make sure archive is on, configure
+replace with a timer, log in again and compare, and only then confirm.
+Anything short of a clean comparison means no confirm: the switch reverts
+itself when the timer runs out. Use --plan to see all of this without
+changing anything.
+"""
+import sys
+from getpass import getpass
+
+from netmiko import ConnectHandler
+
+import postcheck as pc
+from compare import compare
+from generate import generate, render
+from inject import inject
+from lifecycle import TransitionError
+from lifecycle_hooks import fail_if_provisioning, finish_provisioning
+from netbox_client import get_client
+from publish import TFTP
+from state_machine import StateError, _current, _device
+from validate import validate
+
+SERVER = "192.168.100.1"
+MINUTES = 5
+REFUSAL_MARKERS = ("%Error", "already activated", "%Turn config archive on",
+                   "Invalid input", "Unable to", "Can't open")
+_REFUSED = (StateError, TransitionError, SystemExit)
+
+
+class Switch:
+    """Every call opens a fresh login, so each step proves the path works."""
+
+    def __init__(self, host, password):
+        self.host, self.password = host, password
+
+    def _connect(self):
+        pc.allow_legacy_kex()
+        return ConnectHandler(device_type="cisco_ios", host=self.host,
+                              username=pc.USER, password=self.password)
+
+    def running(self):
+        return pc.fetch_running(self.host, self.password)
+
+    def archive_enabled(self):
+        with self._connect() as conn:
+            return "not enabled" not in conn.send_command("show archive")
+
+    def enable_archive(self):
+        with self._connect() as conn:
+            conn.send_config_set(["archive", "path flash:rollback-"])
+
+    def replace(self, url, minutes):
+        with self._connect() as conn:
+            return conn.send_command_timing(
+                f"configure replace {url} force time {minutes}",
+                read_timeout=180, last_read=8)
+
+    def confirm(self):
+        with self._connect() as conn:
+            out = conn.send_command_timing("configure confirm",
+                                           read_timeout=30, last_read=3)
+            conn.send_command_timing("write memory", read_timeout=60, last_read=3)
+            return out
+
+
+def load_golden(name):
+    """Return (golden text, management ip, hostname, problems)."""
+    problems = []
+    out = generate(name)
+    golden = out.read_text()
+    if not validate(name):
+        problems.append("golden config failed validation")
+    device, _ = render(name)
+    published = TFTP / f"{device['hostname']}.cfg"
+    if not published.exists() or published.read_text() != inject(golden):
+        problems.append("the published file does not match the golden config; "
+                        "run publish first")
+    return golden, device["management"]["ip"], device["hostname"], problems
+
+
+def deploy(name, password, plan=False, nb=None, switch=None):
+    try:
+        nb = nb or get_client(state=True)
+        state, stage = _current(_device(nb, name))
+    except _REFUSED as err:
+        print(f"NOT DEPLOYED: {err}")
+        return 1
+
+    golden, ip, hostname, problems = load_golden(name)
+    ready = (state, stage) == ("provisioning", "full_config")
+    print(("PASS" if ready else "FAIL"),
+          f"device is provisioning at full_config (now {state}/{stage})")
+    for problem in problems:
+        print("FAIL", problem)
+    if not plan and (not ready or problems):
+        print("NOT DEPLOYED: preconditions failed")
+        return 1
+
+    switch = switch or Switch(ip, password)
+    try:
+        before = compare(golden, switch.running())
+        archive_on = switch.archive_enabled()
+    except Exception as err:  # login or command trouble: nothing was changed
+        print(f"NOT DEPLOYED: cannot reach the switch: {err}")
+        return 1
+    print(f"differences to apply: {len(before)}")
+    for line in before:
+        print("  ", line)
+    print("archive on the switch:",
+          "enabled" if archive_on else "not enabled (it would be enabled first)")
+    if plan:
+        print("PLAN ONLY: nothing was changed")
+        return 0
+    if not before:
+        print("nothing to deploy: the switch already matches")
+        finish_provisioning(name, nb=nb)
+        return 0
+
+    try:
+        if not archive_on:
+            switch.enable_archive()
+            if not switch.archive_enabled():
+                raise RuntimeError("archive did not turn on")
+    except Exception as err:
+        fail_if_provisioning(name, f"deploy could not prepare the switch: {err}", nb=nb)
+        print(f"NOT DEPLOYED: {err}")
+        return 1
+
+    try:
+        out = switch.replace(f"tftp://{SERVER}/{hostname}.cfg", MINUTES)
+    except Exception as err:  # the session may drop; verification decides
+        out = ""
+        print(f"replace session ended: {err}")
+    if any(marker in out for marker in REFUSAL_MARKERS):
+        fail_if_provisioning(name, "configure replace was refused by the switch", nb=nb)
+        print("NOT DEPLOYED: the switch refused the replace")
+        return 1
+
+    try:
+        after = compare(golden, switch.running())
+    except Exception as err:
+        after = [f"could not log in again: {err}"]
+    if after:
+        reason = (f"deploy verification failed; the switch reverts within "
+                  f"{MINUTES} minutes: " + "; ".join(after[:3]))
+        fail_if_provisioning(name, reason, nb=nb)
+        print(f"NOT CONFIRMED: {reason}")
+        return 1
+
+    try:
+        out = switch.confirm()
+        if "%" in out:
+            raise RuntimeError(out.strip())
+    except Exception as err:
+        fail_if_provisioning(name, f"confirm failed; the switch reverts: {err}", nb=nb)
+        print(f"NOT CONFIRMED: {err}")
+        return 1
+    finish_provisioning(name, nb=nb)
+    print(f"DEPLOYED and confirmed: {name}")
+    return 0
+
+
+def main(argv=None):
+    args = list(sys.argv[1:] if argv is None else argv)
+    plan = "--plan" in args
+    args = [a for a in args if a != "--plan"]
+    if len(args) != 1:
+        sys.exit("usage: python ztp/deploy.py <device-name> [--plan]")
+    password = getpass(f"TACACS password for {pc.USER}: ")
+    return deploy(args[0], password, plan=plan)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
