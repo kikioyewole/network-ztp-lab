@@ -12,6 +12,7 @@ aaa authentication login VTY_TAC group tacacs+ local
 aaa authorization exec VTY_TAC group tacacs+ if-authenticated
 !
 tacacs-server host {{ device.access.tacacs_server }}
+no tacacs-server directed-request
 tacacs-server key @TACACS_KEY@
 !
 interface Vlan{{ device.management.vlan }}
