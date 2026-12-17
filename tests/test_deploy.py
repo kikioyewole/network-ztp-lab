@@ -38,6 +38,8 @@ def run(dev, switch, plan=False, problems=()):
     nb = fake_netbox(dev)
     golden = ("golden", "1.2.3.4", "sw", list(problems))
     with mock.patch.object(deploy, "load_golden", return_value=golden), \
+            mock.patch.object(deploy, "drift_rules", return_value={}), \
+            mock.patch.object(deploy, "find_extras", return_value=[]), \
             mock.patch.object(deploy, "compare",
                               side_effect=lambda g, r: [x for x in r.splitlines() if x]), \
             redirect_stdout(io.StringIO()):

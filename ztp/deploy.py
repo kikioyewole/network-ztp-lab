@@ -14,6 +14,7 @@ from netmiko import ConnectHandler
 
 import postcheck as pc
 from compare import compare
+from extras import drift_rules, find_extras
 from generate import generate, render
 from inject import inject
 from lifecycle import TransitionError
@@ -81,6 +82,11 @@ def load_golden(name):
     return golden, device["management"]["ip"], device["hostname"], problems
 
 
+def differences(golden, running, name):
+    """Missing lines (compare) plus unexpected extras (extras)."""
+    return compare(golden, running) + find_extras(golden, running, drift_rules(name))
+
+
 def deploy(name, password, plan=False, nb=None, switch=None):
     try:
         nb = nb or get_client(state=True)
@@ -101,7 +107,7 @@ def deploy(name, password, plan=False, nb=None, switch=None):
 
     switch = switch or Switch(ip, password)
     try:
-        before = compare(golden, switch.running())
+        before = differences(golden, switch.running(), name)
         archive_on = switch.archive_enabled()
     except Exception as err:  # login or command trouble: nothing was changed
         print(f"NOT DEPLOYED: cannot reach the switch: {err}")
@@ -140,7 +146,7 @@ def deploy(name, password, plan=False, nb=None, switch=None):
         return 1
 
     try:
-        after = compare(golden, switch.running())
+        after = differences(golden, switch.running(), name)
     except Exception as err:
         after = [f"could not log in again: {err}"]
     if after:
