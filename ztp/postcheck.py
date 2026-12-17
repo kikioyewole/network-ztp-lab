@@ -8,6 +8,7 @@ import paramiko
 from netmiko import ConnectHandler
 
 from compare import compare
+from extras import drift_rules, find_extras
 from generate import generate
 from lifecycle_hooks import fail_if_provisioning, finish_provisioning
 from validate import validate
@@ -46,6 +47,7 @@ def postcheck(device, host):
     running = fetch_running(host, getpass(f"TACACS password for {USER}: "))
     (ROOT / "output" / f"{device}.running.cfg").write_text(redact(running) + "\n")
     issues = compare(golden, running)
+    issues += find_extras(golden, running, drift_rules(device))
     for issue in issues:
         print("DRIFT:", issue)
     print("MATCH" if not issues else f"{len(issues)} difference(s)")

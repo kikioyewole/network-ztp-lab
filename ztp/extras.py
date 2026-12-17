@@ -5,7 +5,14 @@ Known-benign extras come from the SKU file (drift: section); anything
 else is reported.
 """
 import re
+from pathlib import Path
+
+import yaml
+
 from compare import parse
+from inventory_source import load_device
+
+ROOT = Path(__file__).resolve().parent.parent
 
 SECRET = re.compile(r"secret|password|key|hash", re.I)
 
@@ -43,3 +50,11 @@ def find_extras(golden_text, running_text, rules):
         else:
             found.append(f"EXTRA SECTION: {_show(parent)}")
     return found
+
+
+def drift_rules(name):
+    """The drift: section of this device's SKU file (empty if there is none,
+    which makes every extra count as drift: it fails loud, not quiet)."""
+    sku = load_device(name)["sku"]
+    data = yaml.safe_load((ROOT / "inventory" / "skus" / f"{sku}.yaml").read_text())
+    return data.get("drift", {})
