@@ -14,6 +14,7 @@ from getpass import getpass
 import yaml
 from netmiko import ConnectHandler
 
+import deploy
 import postcheck as pc
 from inventory_source import load_device
 from lifecycle import TransitionError
@@ -149,7 +150,16 @@ def load_expectations(name):
     return device["management"]["ip"], sorted(peers), limits
 
 
-def run(name, password, apply=False, nb=None, collector=None, expectations=None):
+def check_drift(name, ip, password):
+    """Differences between golden and the running config, both directions."""
+    golden, _ip, _host, problems = deploy.load_golden(name)
+    if problems:
+        return [f"golden failed validation: {p}" for p in problems]
+    return deploy.differences(golden, pc.fetch_running(ip, password), name)
+
+
+def run(name, password, apply=False, nb=None, collector=None, expectations=None,
+        drift=None):
     try:
         nb = nb or get_client(state=True)
         state, _ = _current(_device(nb, name))
@@ -165,6 +175,14 @@ def run(name, password, apply=False, nb=None, collector=None, expectations=None)
         return 1
 
     results = evaluate(facts, peers, limits)
+    try:
+        issues = (drift or check_drift)(name, ip, password)
+    except Exception as err:  # cannot read the config: unknown, not unhealthy
+        print(f"HEALTH UNKNOWN: cannot read the running config: {err}")
+        return 1
+    summary = "clean" if not issues else f"{len(issues)} difference(s), first: {issues[0]}"
+    results.append((f"running config matches golden, both directions ({summary})",
+                    not issues))
     for label, ok in results:
         print(("PASS" if ok else "FAIL"), label)
     failed = [label for label, ok in results if not ok]
