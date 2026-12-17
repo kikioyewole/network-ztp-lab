@@ -43,7 +43,7 @@ class FakeCollector:
 def run(dev, collector, apply=False, peers=(), drift=None):
     with redirect_stdout(io.StringIO()):
         return health.run("sw", "pw", apply=apply, nb=fake_netbox(dev),
-                          drift=drift or (lambda *args: []),
+                          drift=drift or (lambda *args: []), lkg=lambda *args: None,
                           collector=collector, expectations=("1.2.3.4", list(peers), LIMITS))
 
 

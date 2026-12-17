@@ -67,6 +67,19 @@ class Switch:
             conn.send_command_timing("write memory", read_timeout=60, last_read=3)
             return out
 
+    def save_lkg(self):
+        """Copy the running config to flash:lkg.cfg and check that the file exists."""
+        with self._connect() as conn:
+            out = conn.send_command_timing("copy running-config flash:lkg.cfg",
+                                           read_timeout=60, last_read=3)
+            for _ in range(3):  # bounded: answer the filename and overwrite prompts
+                if not out.rstrip().endswith(("?", "[confirm]")):
+                    break
+                out = conn.send_command_timing("", read_timeout=60, last_read=3)
+            listing = conn.send_command("dir flash:lkg.cfg")
+        if "lkg.cfg" not in listing or "No such file" in listing or "%Error" in listing:
+            raise RuntimeError("flash:lkg.cfg was not written")
+
 
 def load_golden(name):
     """Return (golden text, management ip, hostname, problems)."""

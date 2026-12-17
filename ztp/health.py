@@ -150,6 +150,11 @@ def load_expectations(name):
     return device["management"]["ip"], sorted(peers), limits
 
 
+def save_last_known_good(ip, password):
+    """Copy the running config to flash:lkg.cfg; raises if that cannot be verified."""
+    deploy.Switch(ip, password).save_lkg()
+
+
 def check_drift(name, ip, password):
     """Differences between golden and the running config, both directions."""
     golden, _ip, _host, problems = deploy.load_golden(name)
@@ -159,7 +164,7 @@ def check_drift(name, ip, password):
 
 
 def run(name, password, apply=False, nb=None, collector=None, expectations=None,
-        drift=None):
+        drift=None, lkg=None):
     try:
         nb = nb or get_client(state=True)
         state, _ = _current(_device(nb, name))
@@ -201,6 +206,12 @@ def run(name, password, apply=False, nb=None, collector=None, expectations=None,
         print(f"NOT APPLIED: {err}")
         return 1
     print(f"lifecycle: {name} is now {'unhealthy' if failed else 'production'}")
+    if not failed:
+        try:
+            (lkg or save_last_known_good)(ip, password)
+            print("last-known-good saved to flash:lkg.cfg")
+        except Exception as err:
+            print(f"WARNING: last-known-good not saved: {err}")
     return 1 if failed else 0
 
 
