@@ -15,6 +15,7 @@ from netmiko import ConnectHandler
 import postcheck as pc
 from compare import compare
 from extras import drift_rules, find_extras
+from update_hooks import fail_if_maintenance, finish_update
 from generate import generate, render
 from inject import inject
 from lifecycle import TransitionError
@@ -96,9 +97,12 @@ def deploy(name, password, plan=False, nb=None, switch=None):
         return 1
 
     golden, ip, hostname, problems = load_golden(name)
-    ready = (state, stage) == ("provisioning", "full_config")
+    update = state == "maintenance"
+    ready = update or (state, stage) == ("provisioning", "full_config")
+    fail = fail_if_maintenance if update else fail_if_provisioning
+    finish = finish_update if update else finish_provisioning
     print(("PASS" if ready else "FAIL"),
-          f"device is provisioning at full_config (now {state}/{stage})")
+          f"device is provisioning at full_config, or in maintenance (now {state}/{stage})")
     for problem in problems:
         print("FAIL", problem)
     if not plan and (not ready or problems):
@@ -122,7 +126,7 @@ def deploy(name, password, plan=False, nb=None, switch=None):
         return 0
     if not before:
         print("nothing to deploy: the switch already matches")
-        finish_provisioning(name, nb=nb)
+        finish(name, nb=nb)
         return 0
 
     try:
@@ -131,7 +135,7 @@ def deploy(name, password, plan=False, nb=None, switch=None):
             if not switch.archive_enabled():
                 raise RuntimeError("archive did not turn on")
     except Exception as err:
-        fail_if_provisioning(name, f"deploy could not prepare the switch: {err}", nb=nb)
+        fail(name, f"deploy could not prepare the switch: {err}", nb=nb)
         print(f"NOT DEPLOYED: {err}")
         return 1
 
@@ -141,7 +145,7 @@ def deploy(name, password, plan=False, nb=None, switch=None):
         out = ""
         print(f"replace session ended: {err}")
     if any(marker in out for marker in REFUSAL_MARKERS):
-        fail_if_provisioning(name, "configure replace was refused by the switch", nb=nb)
+        fail(name, "configure replace was refused by the switch", nb=nb)
         print("NOT DEPLOYED: the switch refused the replace")
         return 1
 
@@ -152,7 +156,7 @@ def deploy(name, password, plan=False, nb=None, switch=None):
     if after:
         reason = (f"deploy verification failed; the switch reverts within "
                   f"{MINUTES} minutes: " + "; ".join(after[:3]))
-        fail_if_provisioning(name, reason, nb=nb)
+        fail(name, reason, nb=nb)
         print(f"NOT CONFIRMED: {reason}")
         return 1
 
@@ -161,10 +165,10 @@ def deploy(name, password, plan=False, nb=None, switch=None):
         if "%" in out:
             raise RuntimeError(out.strip())
     except Exception as err:
-        fail_if_provisioning(name, f"confirm failed; the switch reverts: {err}", nb=nb)
+        fail(name, f"confirm failed; the switch reverts: {err}", nb=nb)
         print(f"NOT CONFIRMED: {err}")
         return 1
-    finish_provisioning(name, nb=nb)
+    finish(name, nb=nb)
     print(f"DEPLOYED and confirmed: {name}")
     return 0
 
