@@ -6,3 +6,30 @@ templates:
 ports:
   access: FastEthernet0/1-24
   uplink: GigabitEthernet0/1-2
+health:
+  min_vlans: 1
+  min_macs: 1
+  min_flash_free_bytes: 5000000
+
+drift:
+  ignore_lines:
+    - version 12.2
+    - no service timestamps debug uptime
+    - no service timestamps log uptime
+    - no service password-encryption
+    - boot-start-marker
+    - boot-end-marker
+    - aaa session-id common
+    - system mtu routing 1500
+    - spanning-tree mode pvst
+    - spanning-tree extend system-id
+    - vlan internal allocation policy ascending
+    - no ip http server
+    - no ip http secure-server
+    - no tacacs-server directed-request
+    - no vstack
+  ignore_patterns:
+    - 'Building configuration\.\.\.'
+    - 'Current configuration : \d+ bytes'
+  empty_sections:
+    - 'interface (Fast|Gigabit)Ethernet0/\d+'
