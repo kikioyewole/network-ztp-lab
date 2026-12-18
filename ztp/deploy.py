@@ -80,6 +80,12 @@ class Switch:
         if "lkg.cfg" not in listing or "No such file" in listing or "%Error" in listing:
             raise RuntimeError("flash:lkg.cfg was not written")
 
+    def read_lkg(self):
+        """The last-known-good file as text (empty if the switch has none)."""
+        with self._connect() as conn:
+            out = conn.send_command("more flash:lkg.cfg", read_timeout=60)
+        return "" if "%Error" in out or "No such file" in out else out
+
 
 def load_golden(name):
     """Return (golden text, management ip, hostname, problems)."""
