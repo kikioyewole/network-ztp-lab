@@ -11,11 +11,21 @@ from generate import render
 from inject import inject
 from inventory_source import load_device, selected_source
 from lifecycle_hooks import begin_provisioning
+from netbox_client import get_client
+from state_machine import _current, _device
 from validate import validate
 
 ROOT = Path(__file__).resolve().parent.parent
 TFTP = Path("/srv/tftp")
 HISTORY = ROOT / "published"
+
+
+def _state(name):
+    """The device's lifecycle state, or None when it cannot be read."""
+    try:
+        return _current(_device(get_client(state=True), name))[0]
+    except (Exception, SystemExit):
+        return None
 
 
 def publish(name):
@@ -47,7 +57,9 @@ def publish(name):
         print("NOT PUBLISHED: validation failed")
         return False
 
-    if not begin_provisioning(name):
+    if _state(name) == "maintenance":
+        print("in-service publish: device is in maintenance, state not changed")
+    elif not begin_provisioning(name):
         return False
 
     stamp = time.strftime("%Y%m%d-%H%M%S")
