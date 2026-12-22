@@ -8,6 +8,7 @@ from getpass import getpass
 
 import deploy
 import postcheck as pc
+from audit_log import audit_config
 from extras import _show
 from inventory_source import load_device
 from lifecycle import TransitionError
@@ -37,7 +38,8 @@ def recover(name, password, plan=False, nb=None, switch=None):
     switch = switch or deploy.Switch(ip, password)
     try:
         lkg = switch.read_lkg()
-        before = deploy.differences(lkg, switch.running(), name) if lkg.strip() else None
+        running_before = switch.running() if lkg.strip() else ""
+        before = deploy.differences(lkg, running_before, name) if lkg.strip() else None
     except Exception as err:
         print(f"NOT RECOVERED: cannot reach the switch: {err}")
         return 1
@@ -65,16 +67,20 @@ def recover(name, password, plan=False, nb=None, switch=None):
     except Exception as err:  # the session may drop; verification decides
         out = ""
         print(f"replace session ended: {err}")
-    if any(marker in out for marker in deploy.REFUSAL_MARKERS):
+    checked = deploy.STALE_ROLLBACK.sub("", out)
+    if any(marker in checked for marker in deploy.REFUSAL_MARKERS):
         fail_if_recovering(name, "configure replace of the last-known-good file was refused",
                            nb=nb)
         print("NOT RECOVERED: the switch refused the replace")
         return 1
 
+    running_after = ""
     try:
-        after = [_show(x) for x in deploy.differences(lkg, switch.running(), name)]
+        running_after = switch.running()
+        after = [_show(x) for x in deploy.differences(lkg, running_after, name)]
     except Exception as err:
         after = [f"could not log in again: {err}"]
+    audit_config(name, "recover", running_before, running_after, lkg, verified=not after)
     if after:
         reason = (f"recovery verification failed; the switch reverts within {MINUTES} "
                   "minutes: " + "; ".join(after[:3]))

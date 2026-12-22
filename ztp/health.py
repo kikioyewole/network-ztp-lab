@@ -158,6 +158,8 @@ def save_last_known_good(ip, password):
 def check_drift(name, ip, password):
     """Differences between golden and the running config, both directions."""
     golden, _ip, _host, problems = deploy.load_golden(name)
+    # a stale published file is a deploy precondition, not a fact about the switch
+    problems = [p for p in problems if not p.startswith("the published file")]
     if problems:
         return [f"golden failed validation: {p}" for p in problems]
     return deploy.differences(golden, pc.fetch_running(ip, password), name)

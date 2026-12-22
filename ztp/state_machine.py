@@ -23,6 +23,7 @@ STATE_FIELD = "lifecycle_state"
 STAGE_FIELD = "provisioning_stage"
 UNTIL_FIELD = "maintenance_until"
 DEADLINE_FIELD = "stage_deadline"
+import audit_log
 AUDIT_DIR = ROOT / "audit"
 AUDIT_LOG = AUDIT_DIR / "audit.jsonl"
 
@@ -54,10 +55,7 @@ def _current(device):
 def _audit(record):
     record = {"time": datetime.now(timezone.utc).isoformat(timespec="seconds"),
               "actor": getpass.getuser(), **record}
-    AUDIT_DIR.mkdir(mode=0o700, exist_ok=True)
-    fd = os.open(AUDIT_LOG, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
-    with os.fdopen(fd, "a") as handle:
-        handle.write(json.dumps(record, sort_keys=True) + "\n")
+    audit_log.append(AUDIT_LOG, record)
 
 
 def _fmt(moment):

@@ -79,14 +79,14 @@ def make_assess(name, password):
     return assess
 
 
+import audit_log
+
+
 def log_run(name, action, reason):
     path = pc.ROOT / "audit" / "monitor.jsonl"
-    path.parent.mkdir(mode=0o700, exist_ok=True)
     record = {"ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
               "device": name, "action": action, "reason": reason}
-    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
-    with os.fdopen(fd, "a") as f:
-        f.write(json.dumps(record) + "\n")
+    audit_log.append(path, record)
 
 
 def run(name, password, apply=False, nb=None, sleep=time.sleep):

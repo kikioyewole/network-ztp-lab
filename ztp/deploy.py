@@ -17,6 +17,8 @@ from compare import compare
 from extras import drift_rules, find_extras
 from update_hooks import fail_if_maintenance, finish_update
 from generate import generate, render
+import re
+from audit_log import audit_config
 from inject import inject
 from lifecycle import TransitionError
 from lifecycle_hooks import fail_if_provisioning, finish_provisioning
@@ -30,6 +32,8 @@ MINUTES = 5
 REFUSAL_MARKERS = ("%Error", "already activated", "%Turn config archive on",
                    "Invalid input", "Unable to", "Can't open")
 _REFUSED = (StateError, TransitionError, SystemExit)
+# IOS tries to delete a rollback file that pruning already removed; the replace is fine
+STALE_ROLLBACK = re.compile(r"%Error deleting flash:rollback-\S* \(No such file or directory\)")
 
 
 def rollback_names(listing):
@@ -170,7 +174,8 @@ def deploy(name, password, plan=False, nb=None, switch=None):
 
     switch = switch or Switch(ip, password)
     try:
-        before = differences(golden, switch.running(), name)
+        running_before = switch.running()
+        before = differences(golden, running_before, name)
         archive_on = switch.archive_enabled()
     except Exception as err:  # login or command trouble: nothing was changed
         print(f"NOT DEPLOYED: cannot reach the switch: {err}")
@@ -203,15 +208,27 @@ def deploy(name, password, plan=False, nb=None, switch=None):
     except Exception as err:  # the session may drop; verification decides
         out = ""
         print(f"replace session ended: {err}")
-    if any(marker in out for marker in REFUSAL_MARKERS):
-        fail(name, "configure replace was refused by the switch", nb=nb)
+    checked = STALE_ROLLBACK.sub("", out)
+    hits = [marker for marker in REFUSAL_MARKERS if marker in checked]
+    if hits:
+        shown = [("[masked line]" if any(w in line.lower() for w in
+                                         ("secret", "password", "key", "hash", "token"))
+                  else line)
+                 for line in out.splitlines() if any(m in line for m in hits)]
+        fail(name, "configure replace was refused by the switch: " + ", ".join(hits),
+             nb=nb)
         print("NOT DEPLOYED: the switch refused the replace")
+        for line in shown[:5]:
+            print("  ", line)
         return 1
 
+    running_after = ""
     try:
-        after = differences(golden, switch.running(), name)
+        running_after = switch.running()
+        after = differences(golden, running_after, name)
     except Exception as err:
         after = [f"could not log in again: {err}"]
+    audit_config(name, "deploy", running_before, running_after, golden, verified=not after)
     if after:
         reason = (f"deploy verification failed; the switch reverts within "
                   f"{MINUTES} minutes: " + "; ".join(after[:3]))
