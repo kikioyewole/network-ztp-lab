@@ -92,6 +92,7 @@ def recover(name, password, plan=False, nb=None, switch=None):
         return 1
     finish_recovery(name, nb=nb)
     print(f"RECOVERED and confirmed: {name}; run health.py --apply to return it to production")
+    deploy.prune_after_confirm(switch)
     return 0
 
 

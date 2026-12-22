@@ -32,6 +32,29 @@ REFUSAL_MARKERS = ("%Error", "already activated", "%Turn config archive on",
 _REFUSED = (StateError, TransitionError, SystemExit)
 
 
+def rollback_names(listing):
+    """Rollback file names in a 'dir flash:' listing, matched on the exact prefix."""
+    names = []
+    for line in listing.splitlines():
+        parts = line.split()
+        if len(parts) >= 3 and parts[0].isdigit():
+            name = parts[-1]
+            if name.startswith("rollback-") and all(c.isalnum() or c in "._-" for c in name):
+                names.append(name)
+    return names
+
+
+def prune_after_confirm(switch):
+    """Delete stale rollback files once a change is confirmed; never blocks the deploy."""
+    try:
+        deleted, left = switch.prune_rollbacks()
+    except Exception as err:
+        print(f"WARNING: could not prune rollback files: {err}")
+        return
+    print(f"pruned {len(deleted)} rollback file(s)"
+          + (f"; {len(left)} could not be removed" if left else ""))
+
+
 class Switch:
     """Every call opens a fresh login, so each step proves the path works."""
 
@@ -79,6 +102,23 @@ class Switch:
             listing = conn.send_command("dir flash:lkg.cfg")
         if "lkg.cfg" not in listing or "No such file" in listing or "%Error" in listing:
             raise RuntimeError("flash:lkg.cfg was not written")
+
+    def list_rollbacks(self):
+        """Names of the rollback files in flash."""
+        with self._connect() as conn:
+            return rollback_names(conn.send_command("dir flash:", read_timeout=60))
+
+    def prune_rollbacks(self):
+        """Delete the rollback files by exact name; return (deleted, left)."""
+        with self._connect() as conn:
+            names = rollback_names(conn.send_command("dir flash:", read_timeout=60))
+            for name in names:
+                out = conn.send_command_timing(f"delete /force flash:{name}",
+                                               read_timeout=30, last_read=2)
+                if out.rstrip().endswith(("?", "[confirm]")):
+                    conn.send_command_timing("", read_timeout=30, last_read=2)
+            left = rollback_names(conn.send_command("dir flash:", read_timeout=60))
+        return [n for n in names if n not in left], left
 
     def read_lkg(self):
         """The last-known-good file as text (empty if the switch has none)."""
@@ -189,6 +229,7 @@ def deploy(name, password, plan=False, nb=None, switch=None):
         return 1
     finish(name, nb=nb)
     print(f"DEPLOYED and confirmed: {name}")
+    prune_after_confirm(switch)
     return 0
 
 
